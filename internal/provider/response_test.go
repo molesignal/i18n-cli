@@ -88,6 +88,35 @@ func TestLiteralPointerKeys(t *testing.T) {
 	}
 }
 
+// TestDroppedLeadingSlashes verifies keys returned without their leading slash map back to the
+// input keys, and that the restoration never merges or invents keys.
+func TestDroppedLeadingSlashes(t *testing.T) {
+	entries := map[string]string{"/knowledge/deleted": "Deleted", "/knowledge/findings/kinds/conflicts": "Conflicts"}
+	output, err := decodeTranslation(`{"knowledge/deleted":"Gelöscht","knowledge/findings/kinds/conflicts":"Konflikte"}`, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if output["/knowledge/deleted"] != "Gelöscht" || output["/knowledge/findings/kinds/conflicts"] != "Konflikte" {
+		t.Fatalf("unexpected output %v", output)
+	}
+
+	// Both spellings for one key: the slashed one is the answer, the other is unexpected.
+	if _, err := decodeTranslation(`{"/knowledge/deleted":"A","knowledge/deleted":"B","/knowledge/findings/kinds/conflicts":"C"}`, entries); err == nil {
+		t.Fatal("a duplicate spelling must be rejected")
+	}
+
+	// An input key without a slash is never matched by a slashed sibling.
+	plain := map[string]string{"a": "A", "/a": "Slash"}
+	if _, err := decodeTranslation(`{"a":"X","/a":"Y"}`, plain); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := decodeTranslation(`{"a":"X"}`, plain); err == nil {
+		t.Fatal("a missing slashed key must not be filled from the plain key")
+	}
+}
+
 // TestPluralGuidanceOnlyWhenEnabled verifies that the plural categories are explained to the
 // model only for an i18next plural layout.
 func TestPluralGuidanceOnlyWhenEnabled(t *testing.T) {

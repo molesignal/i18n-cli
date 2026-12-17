@@ -18,7 +18,7 @@ i18n-cli --help
 To install a specific release:
 
 ```sh
-go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.0
+go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
 ```
 
 Go installs the binary into `GOBIN` when set, otherwise into `$(go env GOPATH)/bin`.
@@ -297,7 +297,7 @@ the live panel on supported terminals. Progress messages remain in English.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: molesignal/i18n-cli@v0.3.0
+- uses: molesignal/i18n-cli@v0.3.1
   with:
     config: i18n.config.json
     api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -314,7 +314,7 @@ workflow in [examples/translate.workflow.yml](examples/translate.workflow.yml).
 Use the public `molesignal/i18n-cli` repository, then:
 
 1. Save your application configuration as `i18n.config.json` and copy the workflow to `.github/workflows/translate.yml`.
-2. Set Secret `OPENAI_API_KEY` and Variables `I18N_CLI_REPOSITORY` (`molesignal/i18n-cli`) and `I18N_CLI_REF` (`v0.3.0` or a fixed commit SHA). Optionally set `OPENAI_BASE_URL` and `OPENAI_MODEL`.
+2. Set Secret `OPENAI_API_KEY` and Variables `I18N_CLI_REPOSITORY` (`molesignal/i18n-cli`) and `I18N_CLI_REF` (`v0.3.1` or a fixed commit SHA). Optionally set `OPENAI_BASE_URL` and `OPENAI_MODEL`.
 3. Adjust source paths, restored target paths, PR `add-paths`, and the default branch. The example uses MoleSignal's layout: en-us source, machine-translated ja-jp, ko-kr, de, es, fr and pt-br.
 4. Allow GitHub Actions to create pull requests and ensure repository/organization policies permit contents and pull-requests write access. A private CLI repository requires a separate checkout token with read access.
 5. Push source changes or trigger the workflow manually. It restores pending translation branch state and updates the same `automation/i18n` PR.

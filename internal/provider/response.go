@@ -84,7 +84,7 @@ func decodeTranslation(content string, entries map[string]string) (map[string]st
 		return nil, &outputError{reason: "model returned a non-object translation; expected a flat JSON object"}
 	}
 
-	object := decoded.Values
+	object := restoreLeadingSlashes(decoded.Values, entries)
 	missing, unexpected := []string{}, []string{}
 	for key := range entries {
 		if _, exists := object[key]; !exists {
@@ -123,6 +123,41 @@ func decodeTranslation(content string, entries map[string]string) (map[string]st
 	}
 
 	return output, nil
+}
+
+// restoreLeadingSlashes gives back the leading slash some models drop from every pointer key,
+// returning "a/b" for "/a/b". A key is restored only when the input has the slashed form, the
+// output lacks it, and the input has no key spelled without the slash, so no key can stand for
+// two inputs. Anything else is left for the exact key check to reject.
+func restoreLeadingSlashes(object map[string]any, entries map[string]string) map[string]any {
+	restored := make(map[string]any, len(object))
+	for key, value := range object {
+		restored[key] = value
+	}
+
+	for key, value := range object {
+		if strings.HasPrefix(key, "/") {
+			continue
+		}
+
+		if _, exact := entries[key]; exact {
+			continue
+		}
+
+		slashed := "/" + key
+		if _, wanted := entries[slashed]; !wanted {
+			continue
+		}
+
+		if _, present := object[slashed]; present {
+			continue
+		}
+
+		delete(restored, key)
+		restored[slashed] = value
+	}
+
+	return restored
 }
 
 // keySample limits and quotes diagnostic keys so errors stay readable and bounded.

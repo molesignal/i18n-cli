@@ -16,7 +16,7 @@ i18n-cli --help
 安装指定版本：
 
 ```sh
-go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.0
+go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
 ```
 
 二进制安装到 `GOBIN` 指定的目录；未设置时安装到 `$(go env GOPATH)/bin`。请将对应目录加入 `PATH`。默认路径的设置方法：
@@ -211,7 +211,7 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: molesignal/i18n-cli@v0.3.0
+- uses: molesignal/i18n-cli@v0.3.1
   with:
     config: i18n.config.json
     api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -224,7 +224,7 @@ Action 支持 `config`、`api-key`、`base-url`、`model` 和 `dry-run` 输入�
 工程提供 `action.yml` composite action 和 `examples/translate.workflow.yml` 消费端工作流。使用公开仓库 `molesignal/i18n-cli`，然后：
 
 1. 将配置保存为业务仓库 `i18n.config.json`，工作流复制到 `.github/workflows/translate.yml`。
-2. 设置仓库 Secret `OPENAI_API_KEY`；Variables `I18N_CLI_REPOSITORY`（`molesignal/i18n-cli`）、`I18N_CLI_REF`（`v0.3.0` 或固定 commit SHA）。可选 `OPENAI_BASE_URL`、`OPENAI_MODEL`。
+2. 设置仓库 Secret `OPENAI_API_KEY`；Variables `I18N_CLI_REPOSITORY`（`molesignal/i18n-cli`）、`I18N_CLI_REF`（`v0.3.1` 或固定 commit SHA）。可选 `OPENAI_BASE_URL`、`OPENAI_MODEL`。
 3. 按实际配置修改工作流源路径、恢复目标路径、PR add-paths 和默认分支。示例已匹配 MoleSignal 的结构：源语言 en-us，机器翻译 ja-jp、ko-kr、de、es、fr、pt-br。
 4. 允许 GitHub Actions 创建 Pull Request，确保组织策略允许 contents/pull-requests 写权限。私有 CLI 仓库需要具有读取权限的单独 checkout token。
 5. 推送源 JSON 或手动触发工作流。工作流恢复尚未合并的翻译分支状态，增量更新同一个 `automation/i18n` PR。
