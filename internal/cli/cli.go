@@ -48,7 +48,7 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("translate", flag.ContinueOnError)
 	flags.SetOutput(out)
 	var o translation.Options
-	var targets, baseURL, model, instructionsFile, configPath string
+	var targets, providerID, baseURL, model, instructionsFile, configPath string
 	var jsonMode, allowNoKey bool
 	var retries int
 	var timeout time.Duration
@@ -60,8 +60,9 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	flags.BoolVar(&o.DryRun, "dry-run", false, "report pending translations without API calls or writes")
 	flags.BoolVar(&o.Force, "force", false, "retranslate all non-empty strings")
 	flags.BoolVar(&o.AdoptExisting, "adopt-existing", false, "trust existing translations without a recorded source hash")
-	flags.StringVar(&baseURL, "base-url", providerEnv(values, "OPENAI_BASE_URL", fallback(c.Provider.BaseURL, "https://api.openai.com/v1")), "API base URL including /v1 if required")
-	flags.StringVar(&model, "model", providerEnv(values, "OPENAI_MODEL", c.Provider.Model), "model ID (or OPENAI_MODEL)")
+	flags.StringVar(&providerID, "provider", providerEnv(values, "TRANSLATE_PROVIDER", fallback(c.Provider.ID, "openai")), "openai (any OpenAI-compatible API) or anthropic (or TRANSLATE_PROVIDER)")
+	flags.StringVar(&baseURL, "base-url", "", "API base URL; for openai include /v1 if required (default OPENAI_BASE_URL, or ANTHROPIC_BASE_URL for anthropic)")
+	flags.StringVar(&model, "model", "", "model ID (default OPENAI_MODEL, or ANTHROPIC_MODEL and then "+provider.DefaultAnthropicModel+" for anthropic)")
 	flags.StringVar(&instructionsFile, "instructions", "", "UTF-8 glossary/style guidance file")
 	flags.StringVar(&o.Plurals, "plurals", c.Buckets.JSON.Plurals, "plural key layout: i18next adds each target language's CLDR plural forms")
 	defaultJSONMode := true
@@ -71,7 +72,7 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	}
 
 	flags.BoolVar(&jsonMode, "json-mode", defaultJSONMode, "request response_format=json_object; disable for incompatible providers")
-	flags.BoolVar(&allowNoKey, "allow-no-key", false, "allow a local provider without OPENAI_API_KEY")
+	flags.BoolVar(&allowNoKey, "allow-no-key", false, "allow a local openai provider without OPENAI_API_KEY")
 	flags.IntVar(&retries, "retries", 3, "HTTP 429/5xx retry count (0-6)")
 	flags.DurationVar(&timeout, "timeout", 90*time.Second, "per-request timeout")
 
@@ -109,14 +110,32 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 		o.Instructions += "\n" + string(data)
 	}
 
-	key := providerEnv(values, "OPENAI_API_KEY", "")
-
-	if !o.DryRun && (model == "" || (key == "" && !allowNoKey)) {
-		return fmt.Errorf("set OPENAI_MODEL and OPENAI_API_KEY (or --allow-no-key for a local provider)")
-	}
-
 	o.Out = out
-	return translation.Run(ctx, o, &provider.Client{BaseURL: baseURL, APIKey: key, Model: model, Instructions: o.Instructions, Plurals: o.Plurals == translation.PluralI18next, JSONMode: jsonMode, Retries: retries, HTTP: &http.Client{Timeout: timeout}})
+	plurals := o.Plurals == translation.PluralI18next
+
+	switch providerID {
+	case "anthropic":
+		model = fallback(model, providerEnv(values, "ANTHROPIC_MODEL", fallback(c.Provider.Model, provider.DefaultAnthropicModel)))
+		baseURL = fallback(baseURL, providerEnv(values, "ANTHROPIC_BASE_URL", c.Provider.BaseURL))
+
+		// An empty key leaves the SDK to find ANTHROPIC_API_KEY or a profile from `ant auth login`.
+		key := providerEnv(values, "ANTHROPIC_API_KEY", "")
+		return translation.Run(ctx, o, provider.NewAnthropicClient(key, baseURL, model, o.Instructions, plurals, retries, timeout))
+
+	case "openai", "openai-compatible":
+		model = fallback(model, providerEnv(values, "OPENAI_MODEL", c.Provider.Model))
+		baseURL = fallback(baseURL, providerEnv(values, "OPENAI_BASE_URL", fallback(c.Provider.BaseURL, "https://api.openai.com/v1")))
+		key := providerEnv(values, "OPENAI_API_KEY", "")
+
+		if !o.DryRun && (model == "" || (key == "" && !allowNoKey)) {
+			return fmt.Errorf("set OPENAI_MODEL and OPENAI_API_KEY (or --allow-no-key for a local provider)")
+		}
+
+		return translation.Run(ctx, o, &provider.Client{BaseURL: baseURL, APIKey: key, Model: model, Instructions: o.Instructions, Plurals: plurals, JSONMode: jsonMode, Retries: retries, HTTP: &http.Client{Timeout: timeout}})
+
+	default:
+		return fmt.Errorf("unknown provider %q: use openai or anthropic", providerID)
+	}
 }
 
 // fallback returns value when non-empty, otherwise defaultValue.

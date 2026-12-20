@@ -21,16 +21,26 @@ func (e *outputError) Error() string {
 	return e.reason
 }
 
+// attempter sends one translation request for a batch.
+type attempter interface {
+	translateAttempt(ctx context.Context, source, target string, entries map[string]string, correction string) (map[string]string, error)
+}
+
 // Translate validates a batch and allows at most two corrective model-output retries.
 // HTTP retry limits apply independently to each attempt; invalid values are never saved.
 func (c *Client) Translate(ctx context.Context, source, target string, entries map[string]string) (map[string]string, error) {
+	return translateWithCorrections(ctx, c, source, target, entries)
+}
+
+// translateWithCorrections retries a batch whose answer fails validation, at most twice.
+func translateWithCorrections(ctx context.Context, a attempter, source, target string, entries map[string]string) (map[string]string, error) {
 	correction := ""
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 
-		output, err := c.translateAttempt(ctx, source, target, entries, correction)
+		output, err := a.translateAttempt(ctx, source, target, entries, correction)
 		if err == nil {
 			return output, nil
 		}

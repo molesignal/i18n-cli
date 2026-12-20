@@ -81,8 +81,8 @@ func loadConfig(args []string) (config, string, error) {
 		return c, "", fmt.Errorf("unsupported config version %d", c.Version)
 	}
 
-	if c.Provider.ID != "" && c.Provider.ID != "openai" && c.Provider.ID != "openai-compatible" {
-		return c, "", fmt.Errorf("provider.id must be openai or openai-compatible")
+	if c.Provider.ID != "" && c.Provider.ID != "openai" && c.Provider.ID != "openai-compatible" && c.Provider.ID != "anthropic" {
+		return c, "", fmt.Errorf("provider.id must be openai, openai-compatible or anthropic")
 	}
 
 	if len(c.Buckets.JSON.Include) == 0 {

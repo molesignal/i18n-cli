@@ -40,7 +40,7 @@ func loadDotEnv(path string) (map[string]string, error) {
 
 		key, raw, found := strings.Cut(line, "=")
 		key = strings.TrimSpace(key)
-		if key != "OPENAI_API_KEY" && key != "OPENAI_BASE_URL" && key != "OPENAI_MODEL" {
+		if !dotEnvKeys[key] {
 			continue
 		}
 
@@ -108,6 +108,17 @@ func dotenvValue(raw string) (string, error) {
 	}
 
 	return "", fmt.Errorf("unterminated quoted value")
+}
+
+// dotEnvKeys are the settings `.env` may hold; any other key is ignored.
+var dotEnvKeys = map[string]bool{
+	"TRANSLATE_PROVIDER": true,
+	"OPENAI_API_KEY":     true,
+	"OPENAI_BASE_URL":    true,
+	"OPENAI_MODEL":       true,
+	"ANTHROPIC_API_KEY":  true,
+	"ANTHROPIC_BASE_URL": true,
+	"ANTHROPIC_MODEL":    true,
 }
 
 // providerEnv resolves non-empty process settings before dotenv values and defaults.

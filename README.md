@@ -2,13 +2,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A lightweight Go CLI for incremental JSON translation through an OpenAI-compatible
-Chat Completions API. It has no third-party Go dependencies. Translations stay in
-Git, and your production application does not call an LLM.
+A lightweight Go CLI for incremental JSON translation through the Claude API or an
+OpenAI-compatible Chat Completions API. Its only third-party Go dependency is the
+official Anthropic SDK. Translations stay in Git, and your production application
+does not call an LLM.
 
 ## Install
 
-Requires Go 1.24 or later:
+Requires Go 1.25 or later:
 
 ```sh
 go install github.com/molesignal/i18n-cli/cmd/i18n-cli@latest
@@ -18,7 +19,7 @@ i18n-cli --help
 To install a specific release:
 
 ```sh
-go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
+go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.4.0
 ```
 
 Go installs the binary into `GOBIN` when set, otherwise into `$(go env GOPATH)/bin`.
@@ -39,7 +40,7 @@ i18n-cli translate --config examples/demo/i18n.config.json --dry-run
 
 ## Build from source
 
-Requires Go 1.24 or later. Run from the project root:
+Requires Go 1.25 or later. Run from the project root:
 
 ```sh
 make build
@@ -111,7 +112,7 @@ The CLI continues to use the `OPENAI_*` names for all compatible providers.
 The demo configuration also defaults to DeepSeek. Live DeepSeek calls have not
 been made as part of automated verification.
 
-Only these three keys are loaded. Blank lines, comments, optional `export`, unquoted
+Only `TRANSLATE_PROVIDER` and the `OPENAI_*` and `ANTHROPIC_*` API key, base URL and model keys are loaded. Blank lines, comments, optional `export`, unquoted
 values, and single/double-quoted single-line values are supported. Double quotes
 support Go-style escapes; single quotes are literal. Unquoted inline comments
 start with `#` after whitespace. Variables and shell commands are never expanded.
@@ -156,7 +157,7 @@ or select a configuration explicitly:
 ```
 
 - `version` is the integer `1`. Unknown fields are rejected.
-- `provider.id` accepts `openai` or `openai-compatible`; both use the same HTTP protocol.
+- `provider.id` accepts `openai` or `openai-compatible` (the same HTTP protocol) or `anthropic` (the Claude API). `--provider` or `TRANSLATE_PROVIDER` overrides it. See [Claude API](#claude-api).
 - `{source}` and `{target}` in `provider.prompt` are replaced with the current locales. This guidance follows the required structure and placeholder preservation instructions.
 - Include patterns are relative to the configuration directory. Each must contain exactly one `[locale]` and match at least one source JSON file. Supported wildcards are `*`, `?`, and `**`.
 - Single-file layout: `src/locales/[locale].json`. Directory layout: `src/i18n/[locale]/**/*.json`. Multiple patterns can be combined.
@@ -164,7 +165,7 @@ or select a configuration explicitly:
 - `buckets.json.plurals` (or `--plurals`) names the plural key layout. It is empty by default. See [Plural forms](#plural-forms).
 - Precedence: explicit CLI flags > non-empty process environment variables > non-empty `.env` values > configuration > built-in defaults.
 - `--dir` overrides the pattern root. The state and lock files live at that root.
-- API keys are read from `OPENAI_API_KEY` in the process environment or `.env`, never from configuration or state.
+- API keys are read from `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the process environment or `.env`, never from configuration or state.
 
 Without a configuration file, the default layout is `<dir>/<locale>/**/*.json`:
 
@@ -233,6 +234,7 @@ all entries on the first run. Later source or prompt changes still trigger trans
 | `--force` | Retranslate all non-empty strings; mutually exclusive with adoption |
 | `--instructions` | Append a UTF-8 glossary/style file, relative to the working directory |
 | `--plurals` | Plural key layout: `i18next` adds each target language's CLDR plural forms |
+| `--provider` | `openai` (any OpenAI-compatible API) or `anthropic`; defaults to `TRANSLATE_PROVIDER`, then `provider.id`, then `openai` |
 | `--base-url`, `--model` | Override provider configuration |
 | `--json-mode=false` | Omit `response_format` for providers without JSON mode |
 | `--allow-no-key` | Explicitly allow an unauthenticated local provider |
@@ -245,6 +247,21 @@ to the Base URL. Include `/v1` in the Base URL when required by your provider.
 DeepSeek, Qwen, vLLM, and LiteLLM can be selected through Base URL and model settings,
 subject to their compatibility. Automated tests use a local mock API; individual
 providers have not all been verified with live requests.
+
+## Claude API
+
+With `--provider anthropic` (or `TRANSLATE_PROVIDER=anthropic`), the CLI calls the
+Claude Messages API through the official Anthropic Go SDK:
+
+- The key comes from `ANTHROPIC_API_KEY`. Without one, the SDK uses a profile from `ant auth login`.
+- The model comes from `--model`, `ANTHROPIC_MODEL` or `provider.model`, and defaults to `claude-opus-5-5`.
+- `--base-url` or `ANTHROPIC_BASE_URL` overrides the endpoint.
+- Each batch asks for structured output whose JSON schema lists exactly the batch's keys, so a
+  model cannot drop, rename or add a key. Answers are still validated like any other.
+- Requests use low effort and the server-side refusal fallback: a batch the model declines is
+  re-run on another model inside the same call. A batch declined anyway fails like an invalid answer.
+- `--json-mode` and `--allow-no-key` apply only to the `openai` provider. The SDK retries
+  HTTP 408, 409, 429 and 5xx up to `--retries` times.
 
 ## Terminal progress
 
@@ -297,7 +314,7 @@ the live panel on supported terminals. Progress messages remain in English.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: molesignal/i18n-cli@v0.3.1
+- uses: molesignal/i18n-cli@v0.4.0
   with:
     config: i18n.config.json
     api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -305,7 +322,8 @@ the live panel on supported terminals. Progress messages remain in English.
     model: deepseek-flash
 ```
 
-The action supports `config`, `api-key`, `base-url`, `model`, and `dry-run` inputs.
+The action supports `config`, `provider`, `api-key`, `base-url`, `model`, and `dry-run` inputs.
+For the Claude API, set `provider: anthropic` and pass `secrets.ANTHROPIC_API_KEY` as `api-key`.
 Set `dry-run: 'true'` to preview without API calls or file writes. The action translates
 files in the checked-out repository; use the PR workflow below to commit them.
 
@@ -314,7 +332,7 @@ workflow in [examples/translate.workflow.yml](examples/translate.workflow.yml).
 Use the public `molesignal/i18n-cli` repository, then:
 
 1. Save your application configuration as `i18n.config.json` and copy the workflow to `.github/workflows/translate.yml`.
-2. Set Secret `OPENAI_API_KEY` and Variables `I18N_CLI_REPOSITORY` (`molesignal/i18n-cli`) and `I18N_CLI_REF` (`v0.3.1` or a fixed commit SHA). Optionally set `OPENAI_BASE_URL` and `OPENAI_MODEL`.
+2. Set Secret `OPENAI_API_KEY` and Variables `I18N_CLI_REPOSITORY` (`molesignal/i18n-cli`) and `I18N_CLI_REF` (`v0.4.0` or a fixed commit SHA). Optionally set `OPENAI_BASE_URL` and `OPENAI_MODEL`.
 3. Adjust source paths, restored target paths, PR `add-paths`, and the default branch. The example uses MoleSignal's layout: en-us source, machine-translated ja-jp, ko-kr, de, es, fr and pt-br.
 4. Allow GitHub Actions to create pull requests and ensure repository/organization policies permit contents and pull-requests write access. A private CLI repository requires a separate checkout token with read access.
 5. Push source changes or trigger the workflow manually. It restores pending translation branch state and updates the same `automation/i18n` PR.

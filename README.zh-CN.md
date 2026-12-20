@@ -2,11 +2,11 @@
 
 [English](README.md) | 简体中文
 
-轻量 Go CLI，通过 OpenAI-compatible Chat Completions API 增量翻译 JSON。无第三方 Go 依赖，翻译结果直接保存在 Git 仓库，生产环境不调用 LLM。
+轻量 Go CLI，通过 Claude API 或 OpenAI-compatible Chat Completions API 增量翻译 JSON。唯一的第三方 Go 依赖是官方 Anthropic SDK，翻译结果直接保存在 Git 仓库，生产环境不调用 LLM。
 
 ## go install 安装
 
-需要 Go 1.24 或更高版本：
+需要 Go 1.25 或更高版本：
 
 ```sh
 go install github.com/molesignal/i18n-cli/cmd/i18n-cli@latest
@@ -16,7 +16,7 @@ i18n-cli --help
 安装指定版本：
 
 ```sh
-go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
+go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.4.0
 ```
 
 二进制安装到 `GOBIN` 指定的目录；未设置时安装到 `$(go env GOPATH)/bin`。请将对应目录加入 `PATH`。默认路径的设置方法：
@@ -35,7 +35,7 @@ i18n-cli translate --config examples/demo/i18n.config.json --dry-run
 
 ## 从源码构建与运行
 
-需要 Go 1.24+：
+需要 Go 1.25+：
 
 ```sh
 make build
@@ -99,7 +99,7 @@ OPENAI_MODEL=deepseek-flash
 
 以上设置来自当前 [DeepSeek 官方文档](https://api-docs.deepseek.com/)。所有兼容提供商仍使用统一的 `OPENAI_*` 变量名，demo 配置也已改为 DeepSeek。自动验证未调用真实 DeepSeek API。
 
-只加载上述三个键。支持空行、注释、可选 `export` 前缀、无引号值和单行单/双引号值。双引号支持 Go 风格转义，单引号内容按原文读取；无引号值中的行内注释以空白之后的 `#` 开始。不展开变量，也不执行 shell 命令。其他键忽略，同一个支持的键在文件内以最后一次赋值为准。格式错误只报告行号，不打印值。
+只加载 `TRANSLATE_PROVIDER`，以及 `OPENAI_*`、`ANTHROPIC_*` 的 API Key、Base URL 和模型这几个键。支持空行、注释、可选 `export` 前缀、无引号值和单行单/双引号值。双引号支持 Go 风格转义，单引号内容按原文读取；无引号值中的行内注释以空白之后的 `#` 开始。不展开变量，也不执行 shell 命令。其他键忽略，同一个支持的键在文件内以最后一次赋值为准。格式错误只报告行号，不打印值。
 
 已导出的非空环境变量优先于 `.env`。如果之前设置过 OpenAI 环境变量，可以清除后使用文件里的 DeepSeek 配置：
 
@@ -138,7 +138,7 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
 ```
 
 - 配置结构独立定义，`version` 为整数 `1`，未知字段报错。
-- `provider.id` 支持 `openai` / `openai-compatible`，都使用相同 HTTP 协议。
+- `provider.id` 支持 `openai` / `openai-compatible`（相同 HTTP 协议）和 `anthropic`（Claude API），可被 `--provider` 或 `TRANSLATE_PROVIDER` 覆盖，见 [Claude API](#claude-api)。
 - `provider.prompt` 中的 `{source}`、`{target}` 会替换为当前语言；它附加在强制结构/占位符保留规则后面。
 - `include` 相对于配置文件所在目录；每条规则必须含一个 `[locale]`。支持 `*`、`?`、`**`，不支持其他 glob 扩展。每条规则至少匹配一个源 JSON。
 - 单文件：`src/locales/[locale].json`；多文件：`src/i18n/[locale]/**/*.json`；可同时写多条规则。
@@ -146,7 +146,18 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
 - `buckets.json.plurals`（或 `--plurals`）指定复数键的格式，默认为空。见[复数形式](#复数形式)。
 - 优先级：显式 CLI 参数 > 非空进程环境变量 > `.env` 中的非空值 > 配置文件 > 内置默认值。
 - `--dir` 可覆盖规则解析根目录；没有配置时默认 `locales`。状态和运行锁保存在该根目录。
-- API Key 从进程环境变量或 `.env` 中的 `OPENAI_API_KEY` 读取，不写入配置或状态。
+- API Key 从进程环境变量或 `.env` 中的 `OPENAI_API_KEY` 或 `ANTHROPIC_API_KEY` 读取，不写入配置或状态。
+
+## Claude API
+
+使用 `--provider anthropic`（或 `TRANSLATE_PROVIDER=anthropic`）时，CLI 通过官方 Anthropic Go SDK 调用 Claude Messages API：
+
+- Key 读取 `ANTHROPIC_API_KEY`；没有设置时，SDK 使用 `ant auth login` 登录的配置。
+- 模型依次取 `--model`、`ANTHROPIC_MODEL`、`provider.model`，默认 `claude-opus-5-5`。
+- `--base-url` 或 `ANTHROPIC_BASE_URL` 可覆盖接口地址。
+- 每批请求都使用结构化输出，JSON schema 只列出这一批的键，模型无法遗漏、改名或新增键；返回结果仍照常校验。
+- 请求使用 low effort 和服务端拒答回退：模型拒绝的批次会在同一次调用里改由另一个模型完成；仍被拒绝的批次按无效回答处理。
+- `--json-mode` 和 `--allow-no-key` 只对 `openai` 提供方生效。SDK 自行重试 HTTP 408、409、429 和 5xx，最多 `--retries` 次。
 
 ## 复数形式
 
@@ -198,6 +209,7 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
 | `--force` | 重译全部非空字符串，与 adopt 互斥 |
 | `--instructions` | 附加 UTF-8 术语表/风格提示文件，相对当前工作目录 |
 | `--plurals` | 复数键格式：`i18next` 按每个目标语言补齐 CLDR 复数形式 |
+| `--provider` | `openai`（任意 OpenAI 兼容 API）或 `anthropic`；默认依次取 `TRANSLATE_PROVIDER`、`provider.id`、`openai` |
 | `--base-url`, `--model` | 覆盖提供商配置 |
 | `--json-mode=false` | 不发送 response_format，兼容不支持 JSON mode 的服务 |
 | `--allow-no-key` | 显式允许本地无认证服务 |
@@ -211,7 +223,7 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: molesignal/i18n-cli@v0.3.1
+- uses: molesignal/i18n-cli@v0.4.0
   with:
     config: i18n.config.json
     api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -219,12 +231,12 @@ unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL
     model: deepseek-flash
 ```
 
-Action 支持 `config`、`api-key`、`base-url`、`model` 和 `dry-run` 输入。设置 `dry-run: 'true'` 可仅预览，不调用 API 或写文件。Action 翻译检出的仓库文件，自动提交可使用下方 PR 工作流。
+Action 支持 `config`、`provider`、`api-key`、`base-url`、`model` 和 `dry-run` 输入。使用 Claude API 时设置 `provider: anthropic`，`api-key` 传 `secrets.ANTHROPIC_API_KEY`。设置 `dry-run: 'true'` 可仅预览，不调用 API 或写文件。Action 翻译检出的仓库文件，自动提交可使用下方 PR 工作流。
 
 工程提供 `action.yml` composite action 和 `examples/translate.workflow.yml` 消费端工作流。使用公开仓库 `molesignal/i18n-cli`，然后：
 
 1. 将配置保存为业务仓库 `i18n.config.json`，工作流复制到 `.github/workflows/translate.yml`。
-2. 设置仓库 Secret `OPENAI_API_KEY`；Variables `I18N_CLI_REPOSITORY`（`molesignal/i18n-cli`）、`I18N_CLI_REF`（`v0.3.1` 或固定 commit SHA）。可选 `OPENAI_BASE_URL`、`OPENAI_MODEL`。
+2. 设置仓库 Secret `OPENAI_API_KEY`；Variables `I18N_CLI_REPOSITORY`（`molesignal/i18n-cli`）、`I18N_CLI_REF`（`v0.4.0` 或固定 commit SHA）。可选 `OPENAI_BASE_URL`、`OPENAI_MODEL`。
 3. 按实际配置修改工作流源路径、恢复目标路径、PR add-paths 和默认分支。示例已匹配 MoleSignal 的结构：源语言 en-us，机器翻译 ja-jp、ko-kr、de、es、fr、pt-br。
 4. 允许 GitHub Actions 创建 Pull Request，确保组织策略允许 contents/pull-requests 写权限。私有 CLI 仓库需要具有读取权限的单独 checkout token。
 5. 推送源 JSON 或手动触发工作流。工作流恢复尚未合并的翻译分支状态，增量更新同一个 `automation/i18n` PR。

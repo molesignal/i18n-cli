@@ -6,13 +6,16 @@ author: molesignal
 branding:
   icon: globe
   color: blue
-description: Translate changed JSON strings through an OpenAI-compatible API
+description: Translate changed JSON strings through the Claude API or an OpenAI-compatible API
 inputs:
   config:
     description: Configuration path in the calling repository
     default: i18n.config.json
+  provider:
+    description: openai (any OpenAI-compatible API) or anthropic (the Claude API)
+    default: openai
   api-key:
-    description: API key (pass a GitHub Actions secret)
+    description: API key of the provider (pass a GitHub Actions secret)
     required: true
   base-url:
     description: Optional API base URL override
@@ -26,7 +29,7 @@ runs:
   steps:
     - uses: actions/setup-go@v5
       with:
-        go-version: '1.24.x'
+        go-version: '1.25.x'
         cache: false
     - name: Build CLI
       shell: bash
@@ -35,12 +38,22 @@ runs:
     - name: Translate
       shell: bash
       env:
-        OPENAI_API_KEY: ${{ inputs.api-key }}
-        OPENAI_BASE_URL: ${{ inputs.base-url }}
-        OPENAI_MODEL: ${{ inputs.model }}
+        TRANSLATE_PROVIDER: ${{ inputs.provider }}
+        I18N_API_KEY: ${{ inputs.api-key }}
+        I18N_BASE_URL: ${{ inputs.base-url }}
+        I18N_MODEL: ${{ inputs.model }}
         I18N_CONFIG_PATH: ${{ inputs.config }}
         I18N_DRY_RUN: ${{ inputs.dry-run }}
       run: |
+        # The CLI reads the key, base URL and model under the provider's own names.
+        if [[ "$TRANSLATE_PROVIDER" == "anthropic" ]]; then
+          prefix=ANTHROPIC
+        else
+          prefix=OPENAI
+        fi
+        export "${prefix}_API_KEY=$I18N_API_KEY"
+        [[ -n "$I18N_BASE_URL" ]] && export "${prefix}_BASE_URL=$I18N_BASE_URL"
+        [[ -n "$I18N_MODEL" ]] && export "${prefix}_MODEL=$I18N_MODEL"
         args=(translate --config "$I18N_CONFIG_PATH")
         if [[ "$I18N_DRY_RUN" == "true" ]]; then
           args+=(--dry-run)
